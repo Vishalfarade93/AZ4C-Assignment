@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light" />
+  <title>Nimbus Mart · Shelf Vision &amp; Restock</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">NM</div>
+        <div>
+          <h1>Nimbus Mart · Shelf Vision</h1>
+          <p class="subtitle">Empty Shelf Detection &amp; Automated Restock Operations</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="dataset-badge" class="badge badge-neutral">Checking dataset…</span>
+      </div>
+    </div>
+
+    <nav class="tabs" aria-label="Primary sections" role="tablist">
+      <button class="tab is-active" role="tab" aria-selected="true" data-tab="overview">Overview &amp; Benchmark</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="inspector">Bay Inspector</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="restock">Restock Queue</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="history">Scan History</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: OVERVIEW -->
+    <section id="tab-overview" class="tab-panel is-active" role="tabpanel">
+      <div class="kpi-grid">
+        <article class="card kpi-card">
+          <span class="kpi-label">Pending Restock Tasks</span>
+          <strong id="kpi-pending" class="kpi-value">—</strong>
+          <span class="kpi-meta">Persisted in SQLite</span>
+        </article>
+        <article class="card kpi-card">
+          <span class="kpi-label">Completed Restocks</span>
+          <strong id="kpi-restocked" class="kpi-value kpi-success">—</strong>
+          <span class="kpi-meta">Marked done by store team</span>
+        </article>
+        <article class="card kpi-card">
+          <span class="kpi-label">Latest Scan Speed</span>
+          <strong id="kpi-speed" class="kpi-value">—</strong>
+          <span class="kpi-meta">CPU inference per bay</span>
+        </article>
+        <article class="card kpi-card">
+          <span class="kpi-label">Validation mAP@0.5</span>
+          <strong id="kpi-map" class="kpi-value kpi-accent">—</strong>
+          <span class="kpi-meta" id="kpi-gap-acc">Run evaluation to measure</span>
+        </article>
+      </div>
+
+      <div class="two-col">
+        <article class="card">
+          <div class="card-header">
+            <h2>Run Shelf Scan</h2>
+            <span class="muted">Runs `shelf.detect()` + `shelf.restock()` &amp; saves to SQLite</span>
+          </div>
+          <div class="action-row">
+            <button class="btn btn-primary" data-scan="sample" type="button">Scan Sample (12 bays)</button>
+            <button class="btn btn-secondary" data-scan="val" type="button">Scan Validation (50 bays)</button>
+            <button class="btn btn-ghost" data-scan="all" type="button">Scan Full Store (300 bays)</button>
+          </div>
+          <p id="scan-status" class="status-msg" aria-live="polite"></p>
+
+          <hr class="divider" />
+          <h3>Pending Gaps by Product</h3>
+          <div id="product-bars" class="bar-list">
+            <p class="muted">Run a scan to populate pending product stockouts.</p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>Model Evaluation (50 Unseen Bays)</h2>
+            <button id="btn-evaluate" class="btn btn-secondary" type="button">Run Benchmark</button>
+          </div>
+          <p id="eval-summary" class="muted">
+            Click <strong>Run Benchmark</strong> to compute live mAP@0.5, per-class AP, shelf gap accuracy, and restock line accuracy on <code>val.txt</code>.
+          </p>
+          <div id="eval-classes" class="bar-list"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB 2: BAY INSPECTOR -->
+    <section id="tab-inspector" class="tab-panel" role="tabpanel" hidden>
+      <div class="inspector-layout">
+        <aside class="card bay-sidebar">
+          <div class="sidebar-controls">
+            <label class="sr-only" for="bay-search">Search bays</label>
+            <input id="bay-search" type="search" placeholder="Search aisle, bay, or file…" />
+            <label class="btn btn-secondary upload-btn">
+              Upload Photo
+              <input id="upload-input" type="file" accept="image/*" hidden />
+            </label>
+          </div>
+          <ul id="bay-list" class="bay-list" aria-label="Shelf bays"></ul>
+        </aside>
+
+        <div class="card bay-stage">
+          <div class="stage-header">
+            <div>
+              <h2 id="stage-title">Select a shelf bay</h2>
+              <p id="stage-meta" class="muted">Choose a bay on the left or upload a 640×480 shelf photo.</p>
+            </div>
+            <div class="stage-toggles">
+              <label class="toggle"><input id="toggle-packs" type="checkbox" checked /> Packs</label>
+              <label class="toggle"><input id="toggle-gaps" type="checkbox" checked /> Gaps</label>
+              <label class="toggle"><input id="toggle-plan" type="checkbox" /> Planogram</label>
+              <button id="btn-open-json" class="btn btn-ghost" type="button" disabled>Details</button>
+            </div>
+          </div>
+
+          <div class="canvas-wrap">
+            <canvas id="shelf-canvas" width="640" height="480"></canvas>
+          </div>
+
+          <div class="legend" id="class-legend"></div>
+
+          <div class="restock-preview">
+            <h3>Generated Restock Actions for This Bay</h3>
+            <ul id="bay-restock-lines" class="restock-lines"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: RESTOCK QUEUE -->
+    <section id="tab-restock" class="tab-panel" role="tabpanel" hidden>
+      <article class="card">
+        <div class="card-header wrap">
+          <div>
+            <h2 id="restock-table-caption">Restock Queue</h2>
+            <p class="muted">Store-ready restock instructions backed by SQLite</p>
+          </div>
+          <div class="action-row">
+            <select id="filter-status" aria-label="Filter by status">
+              <option value="">All statuses</option>
+              <option value="pending" selected>Pending only</option>
+              <option value="restocked">Restocked only</option>
+            </select>
+            <input id="filter-restock-q" type="search" placeholder="Filter aisle or product…" aria-label="Filter restock queue" />
+            <a class="btn btn-secondary" href="/api/restock?format=txt" target="_blank" rel="noopener">Export restock.txt</a>
+          </div>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="restock-table-caption" class="table-wrapper">
+          <table class="restock-table">
+            <thead>
+              <tr>
+                <th>Location</th>
+                <th>Shelf</th>
+                <th>Product</th>
+                <th>Gaps</th>
+                <th>Instruction</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="restock-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 4: SCAN HISTORY -->
+    <section id="tab-history" class="tab-panel" role="tabpanel" hidden>
+      <article class="card">
+        <div class="card-header">
+          <h2 id="history-table-caption">Scan Run History</h2>
+          <button id="btn-refresh-history" class="btn btn-ghost" type="button">Refresh</button>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="history-table-caption" class="table-wrapper">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>Run ID</th>
+                <th>Timestamp (UTC)</th>
+                <th>Source</th>
+                <th>Images</th>
+                <th>Packs</th>
+                <th>Gaps</th>
+                <th>Avg ms/photo</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- Light-dismiss modal dialog -->
+  <dialog id="details-dialog" closedby="any" aria-labelledby="dialog-title">
+    <div class="dialog-head">
+      <h2 id="dialog-title">Bay Detection Details</h2>
+      <button id="dialog-close" class="btn btn-ghost" type="button" aria-label="Close dialog">Close</button>
+    </div>
+    <pre id="dialog-body" class="code-block"></pre>
+  </dialog>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
+

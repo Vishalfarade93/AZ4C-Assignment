@@ -1,0 +1,6 @@
+data/shelves/
+data/uploads/
+data/*.db
+__pycache__/
+.pytest_cache/
+runs/
